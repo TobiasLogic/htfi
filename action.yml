@@ -1,0 +1,71 @@
+name: HTFI Cloud deploy
+description: Upload a built static site to HTFI Cloud. Run it after your own build step.
+author: HTFI Cloud
+branding:
+  icon: upload-cloud
+  color: gray-dark
+inputs:
+  token:
+    description: An HTFI Cloud API token with the sites scope. Store it as a repository secret.
+    required: true
+  dir:
+    description: The folder your build writes (dist, build, out). Leave empty to use the dir in htfi.json.
+    required: false
+    default: ""
+  site:
+    description: The site to deploy to. Leave empty to use the site in htfi.json.
+    required: false
+    default: ""
+  production:
+    description: true makes the deploy live, false gives a preview address, auto is live on the default branch and a preview elsewhere.
+    required: false
+    default: auto
+  spa:
+    description: true sends every unknown path to index.html, for single-page apps without their own _redirects file.
+    required: false
+    default: "false"
+  version:
+    description: The htfi CLI release to use, like v0.3.1, or latest.
+    required: false
+    default: latest
+  api:
+    description: The HTFI Cloud API address.
+    required: false
+    default: https://cloud.htfibuilds.com
+outputs:
+  url:
+    description: The deploy's address. For a production deploy it is the site's address.
+    value: ${{ steps.deploy.outputs.url }}
+  preview-url:
+    description: This deploy's own address. It keeps working after later deploys, until the deploy is cleaned up.
+    value: ${{ steps.deploy.outputs.preview-url }}
+  deploy-id:
+    description: The deploy's ID, for htfi rollback.
+    value: ${{ steps.deploy.outputs.deploy-id }}
+  status:
+    description: ready, or held when the deploy waits for review.
+    value: ${{ steps.deploy.outputs.status }}
+  live:
+    description: true when this deploy is now the live one.
+    value: ${{ steps.deploy.outputs.live }}
+runs:
+  using: composite
+  steps:
+    - name: Install htfi
+      shell: bash
+      env:
+        HTFI_VERSION: ${{ inputs.version }}
+        HTFI_RELEASES: https://github.com/${{ github.action_repository }}/releases
+      run: '"$GITHUB_ACTION_PATH/action/install.sh"'
+    - name: Deploy
+      id: deploy
+      shell: bash
+      env:
+        HTFI_TOKEN: ${{ inputs.token }}
+        HTFI_API: ${{ inputs.api }}
+        INPUT_DIR: ${{ inputs.dir }}
+        INPUT_SITE: ${{ inputs.site }}
+        INPUT_PRODUCTION: ${{ inputs.production }}
+        INPUT_SPA: ${{ inputs.spa }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      run: '"$GITHUB_ACTION_PATH/action/deploy.sh"'

@@ -1,0 +1,576 @@
+openapi: 3.1.0
+info:
+  title: HTFI Cloud API
+  version: "1"
+  summary: Subdomains and static sites, plus tunnels on servers that have them.
+  description: |
+    Send an API token as `Authorization: Bearer htfi_...`. Tokens are made in the dashboard under Account.
+
+    Each call lists the scope its token needs. Calls marked `session` only work from the dashboard, with its cookie and the `X-HTFI-CSRF` header. A token made for one site reaches that site's calls and `/me`, marked `x-site-token`.
+
+    Errors have the shape of the Error schema. Base your code on `code`; the message can change. A 429 or 503 may carry `Retry-After` in seconds.
+
+    Times are Unix seconds.
+servers:
+  - url: https://cloud.htfibuilds.com/api/v1
+paths:
+  /status:
+    get:
+      summary: Service switches, sign-in methods and the domains in use
+      x-scope: public
+      security: []
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {$ref: '#/components/schemas/Status'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /plans:
+    get:
+      summary: Active plans and their limits
+      x-scope: public
+      security: []
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {type: object, required: [plans], properties: {plans: {type: array, items: {$ref: '#/components/schemas/Plan'}}}}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /reports:
+    post:
+      summary: Report a site, subdomain or tunnel
+      x-scope: public
+      security: []
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [url, category], properties: {url: {type: string}, category: {type: string}, details: {type: string}, contact: {type: string}}}}}}
+      responses:
+        "201": {description: Done, content: {application/json: {schema: {type: object, required: [id], properties: {id: {type: integer}}}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /cli/login:
+    post:
+      summary: Start a device sign-in
+      x-scope: public
+      security: []
+      requestBody: {required: true, content: {application/json: {schema: {type: object, properties: {client_name: {type: string}}}}}}
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {$ref: '#/components/schemas/DeviceLogin'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /cli/login/poll:
+    post:
+      summary: Ask whether a device sign-in was approved. The token is sent once
+      x-scope: public
+      security: []
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [device_code], properties: {device_code: {type: string}}}}}}
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {type: object}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /cli/login/{code}:
+    parameters:
+      - {name: code, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Details of a device sign-in waiting for approval
+      x-scope: session
+      security: [{session: []}]
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {type: object}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /cli/login/{code}/approve:
+    parameters:
+      - {name: code, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Approve a device sign-in
+      x-scope: session
+      security: [{session: []}]
+      responses:
+        "204": {description: Done}
+        default: {$ref: '#/components/responses/Error'}
+  /cli/login/{code}/deny:
+    parameters:
+      - {name: code, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Refuse a device sign-in
+      x-scope: session
+      security: [{session: []}]
+      responses:
+        "204": {description: Done}
+        default: {$ref: '#/components/responses/Error'}
+  /me:
+    get:
+      summary: The account, its plan and usage
+      x-scope: read
+      x-site-token: true
+      security: [{token: []}, {session: []}]
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {$ref: '#/components/schemas/Me'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /sessions:
+    get:
+      summary: Browser sessions
+      x-scope: session
+      security: [{session: []}]
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {type: object, required: [sessions], properties: {sessions: {type: array, items: {$ref: '#/components/schemas/Session'}}}}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /sessions/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    delete:
+      summary: End a session
+      x-scope: session
+      security: [{session: []}]
+      responses:
+        "204": {description: Done}
+        default: {$ref: '#/components/responses/Error'}
+  /sessions/revoke-others:
+    post:
+      summary: End every other session
+      x-scope: session
+      security: [{session: []}]
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {type: object, required: [revoked], properties: {revoked: {type: integer}}}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /tokens:
+    get:
+      summary: API tokens, without their secrets
+      x-scope: session
+      security: [{session: []}]
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {type: object, required: [tokens], properties: {tokens: {type: array, items: {$ref: '#/components/schemas/Token'}}}}}}}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      summary: Create an API token. The secret is in this response only
+      x-scope: session
+      security: [{session: []}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [name, scopes], properties: {name: {type: string}, scopes: {type: array, items: {type: string}}, expires_days: {type: integer}, site: {type: string}}}}}}
+      responses:
+        "201": {description: Done, content: {application/json: {schema: {type: object, required: [token, info], properties: {token: {type: string}, info: {$ref: '#/components/schemas/Token'}}}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /tokens/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    delete:
+      summary: Revoke a token
+      x-scope: session
+      security: [{session: []}]
+      responses:
+        "204": {description: Done}
+        default: {$ref: '#/components/responses/Error'}
+  /tokens/current:
+    delete:
+      summary: Revoke the token making this call
+      x-scope: token
+      security: [{token: []}]
+      responses:
+        "204": {description: Done}
+        default: {$ref: '#/components/responses/Error'}
+  /audit:
+    get:
+      summary: Recent activity on the account
+      x-scope: session
+      security: [{session: []}]
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {type: object, required: [entries], properties: {entries: {type: array, items: {$ref: '#/components/schemas/Activity'}}}}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /notifications:
+    get:
+      summary: Notices from HTFI Cloud
+      x-scope: read
+      security: [{token: []}, {session: []}]
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {type: object, required: [notifications], properties: {notifications: {type: array, items: {$ref: '#/components/schemas/Notification'}}}}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /notifications/read:
+    post:
+      summary: Mark all notices as read
+      x-scope: session
+      security: [{session: []}]
+      responses:
+        "204": {description: Done}
+        default: {$ref: '#/components/responses/Error'}
+  /account/export:
+    get:
+      summary: Everything stored about the account, as one JSON file
+      x-scope: session
+      security: [{session: []}]
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {type: object}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /account:
+    delete:
+      summary: Delete the account
+      x-scope: session
+      security: [{session: []}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [confirm], properties: {confirm: {type: string}}}}}}
+      responses:
+        "204": {description: Done}
+        default: {$ref: '#/components/responses/Error'}
+  /account/identities/{provider}:
+    parameters:
+      - {name: provider, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Start connecting another sign-in method
+      x-scope: session
+      security: [{session: []}]
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {type: object, required: [url], properties: {url: {type: string}}}}}}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      summary: Remove a sign-in method
+      x-scope: session
+      security: [{session: []}]
+      responses:
+        "204": {description: Done}
+        default: {$ref: '#/components/responses/Error'}
+  /subdomains/check:
+    get:
+      summary: Whether a subdomain can be claimed
+      x-scope: read
+      security: [{token: []}, {session: []}]
+      parameters:
+        - {name: name, in: query, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {$ref: '#/components/schemas/NameCheck'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /subdomains:
+    get:
+      summary: Your subdomains and limits
+      x-scope: read
+      security: [{token: []}, {session: []}]
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {type: object}}}}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      summary: Claim a subdomain
+      x-scope: dns
+      security: [{token: []}, {session: []}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [name], properties: {name: {type: string}}}}}}
+      responses:
+        "201": {description: Done, content: {application/json: {schema: {$ref: '#/components/schemas/Subdomain'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /subdomains/{name}:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+    get:
+      summary: A subdomain and its records
+      x-scope: read
+      security: [{token: []}, {session: []}]
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {type: object, required: [subdomain, records], properties: {subdomain: {$ref: '#/components/schemas/Subdomain'}, records: {type: array, items: {$ref: '#/components/schemas/Record'}}}}}}}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      summary: Release a subdomain and remove its records
+      x-scope: dns
+      security: [{token: []}, {session: []}]
+      responses:
+        "204": {description: Done}
+        default: {$ref: '#/components/responses/Error'}
+  /subdomains/{name}/records:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Records on a subdomain
+      x-scope: read
+      security: [{token: []}, {session: []}]
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {type: object, required: [records], properties: {records: {type: array, items: {$ref: '#/components/schemas/Record'}}}}}}}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      summary: Add a record
+      x-scope: dns
+      security: [{token: []}, {session: []}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [name, type, content], properties: {name: {type: string}, type: {type: string}, content: {type: string}, ttl: {type: integer}, priority: {type: integer}}}}}}
+      responses:
+        "201": {description: Done, content: {application/json: {schema: {$ref: '#/components/schemas/Record'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /subdomains/{name}/records/{id}:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+      - {name: id, in: path, required: true, schema: {type: string}}
+    patch:
+      summary: Change a record
+      x-scope: dns
+      security: [{token: []}, {session: []}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, properties: {name: {type: string}, type: {type: string}, content: {type: string}, ttl: {type: integer}, priority: {type: integer}}}}}}
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {$ref: '#/components/schemas/Record'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      summary: Remove a record
+      x-scope: dns
+      security: [{token: []}, {session: []}]
+      responses:
+        "204": {description: Done}
+        default: {$ref: '#/components/responses/Error'}
+  /subdomains/{name}/propagation:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+    get:
+      summary: What name servers and public resolvers answer now
+      x-scope: read
+      security: [{token: []}, {session: []}]
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {type: object}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /sites/check:
+    get:
+      summary: Whether a site name is free
+      x-scope: read
+      security: [{token: []}, {session: []}]
+      parameters:
+        - {name: name, in: query, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {$ref: '#/components/schemas/NameCheck'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /sites:
+    get:
+      summary: Your sites, usage and limits
+      x-scope: read
+      x-site-token: true
+      security: [{token: []}, {session: []}]
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {type: object, required: [sites, usage, limits], properties: {sites: {type: array, items: {$ref: '#/components/schemas/Site'}}, usage: {$ref: '#/components/schemas/Usage'}, limits: {type: object}}}}}}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      summary: Create a site
+      x-scope: sites
+      security: [{token: []}, {session: []}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [name], properties: {name: {type: string}}}}}}
+      responses:
+        "201": {description: Done, content: {application/json: {schema: {type: object, required: [site], properties: {site: {$ref: '#/components/schemas/Site'}}}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /sites/{name}:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+    get:
+      summary: A site and its recent deploys
+      x-scope: read
+      x-site-token: true
+      security: [{token: []}, {session: []}]
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {type: object, required: [site, deploys, names], properties: {site: {$ref: '#/components/schemas/Site'}, deploys: {type: array, items: {$ref: '#/components/schemas/Deploy'}}, names: {type: array, items: {$ref: '#/components/schemas/SiteName'}}}}}}}
+        default: {$ref: '#/components/responses/Error'}
+    patch:
+      summary: Rename a site
+      x-scope: sites
+      security: [{token: []}, {session: []}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [name], properties: {name: {type: string}}}}}}
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {type: object, required: [site], properties: {site: {$ref: '#/components/schemas/Site'}}}}}}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      summary: Delete a site and all its deploys
+      x-scope: sites
+      security: [{token: []}, {session: []}]
+      responses:
+        "204": {description: Done}
+        default: {$ref: '#/components/responses/Error'}
+  /sites/{name}/deploys:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Deploys, newest first
+      x-scope: read
+      x-site-token: true
+      security: [{token: []}, {session: []}]
+      parameters:
+        - {name: limit, in: query, required: false, schema: {type: integer}}
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {type: object, required: [deploys], properties: {deploys: {type: array, items: {$ref: '#/components/schemas/Deploy'}}}}}}}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      summary: Start a deploy. The answer lists the file hashes to upload
+      x-scope: sites
+      x-site-token: true
+      security: [{token: []}, {session: []}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [files], properties: {files: {type: array, items: {$ref: '#/components/schemas/FileInput'}}, production: {type: boolean}, source: {type: string}, commit_sha: {type: string}}}}}}
+      responses:
+        "201": {description: Done, content: {application/json: {schema: {$ref: '#/components/schemas/NewDeploy'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /sites/{name}/deploys/{id}:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      summary: A deploy with its log
+      x-scope: read
+      x-site-token: true
+      security: [{token: []}, {session: []}]
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {type: object, required: [deploy], properties: {deploy: {$ref: '#/components/schemas/Deploy'}}}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /sites/{name}/deploys/{id}/files:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      summary: The files of a finished deploy. A hash from here can go into a new deploy without uploading the file again
+      x-scope: read
+      x-site-token: true
+      security: [{token: []}, {session: []}]
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {type: object, required: [deploy, files], properties: {deploy: {$ref: '#/components/schemas/Deploy'}, files: {type: array, items: {$ref: '#/components/schemas/DeployFile'}}}}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /sites/{name}/deploys/{id}/file:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      summary: One file of a finished deploy, up to 1 MB, always sent as plain text
+      x-scope: read
+      x-site-token: true
+      security: [{token: []}, {session: []}]
+      parameters:
+        - {name: path, in: query, required: true, schema: {type: string}}
+      responses:
+        "200": {description: The file, content: {text/plain: {}}}
+        default: {$ref: '#/components/responses/Error'}
+  /sites/{name}/deploys/{id}/zip:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      summary: A finished deploy as a zip. It counts as bandwidth
+      x-scope: read
+      x-site-token: true
+      security: [{token: []}, {session: []}]
+      responses:
+        "200": {description: The zip, content: {application/zip: {}}}
+        default: {$ref: '#/components/responses/Error'}
+  /sites/{name}/deploys/{id}/files/{hash}:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {name: hash, in: path, required: true, schema: {type: string}}
+    put:
+      summary: Upload one file. The body must match its SHA-256
+      x-scope: sites
+      x-site-token: true
+      security: [{token: []}, {session: []}]
+      requestBody: {required: true, content: {application/octet-stream: {}}}
+      responses:
+        "204": {description: Done}
+        default: {$ref: '#/components/responses/Error'}
+  /sites/{name}/deploys/{id}/finalize:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Finish a deploy once every file is uploaded
+      x-scope: sites
+      x-site-token: true
+      security: [{token: []}, {session: []}]
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {type: object, required: [deploy], properties: {deploy: {$ref: '#/components/schemas/Deploy'}}}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /sites/{name}/zip:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Deploy a zip in one request
+      x-scope: sites
+      x-site-token: true
+      security: [{token: []}, {session: []}]
+      parameters:
+        - {name: production, in: query, required: false, schema: {type: boolean}}
+      requestBody: {required: true, content: {application/zip: {}}}
+      responses:
+        "201": {description: Done, content: {application/json: {schema: {type: object, required: [deploy], properties: {deploy: {$ref: '#/components/schemas/Deploy'}}}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /sites/{name}/rollback:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Make an earlier or preview deploy live
+      x-scope: sites
+      x-site-token: true
+      security: [{token: []}, {session: []}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [deploy], properties: {deploy: {type: string}}}}}}
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {type: object, required: [deploy], properties: {deploy: {$ref: '#/components/schemas/Deploy'}}}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /sites/{name}/usage:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Requests and bytes per day
+      x-scope: read
+      x-site-token: true
+      security: [{token: []}, {session: []}]
+      parameters:
+        - {name: days, in: query, required: false, schema: {type: integer}}
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {type: object, required: [days], properties: {days: {type: array, items: {type: object}}}}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /tunnels:
+    get:
+      summary: Open tunnels and reserved names
+      x-scope: read
+      security: [{token: []}, {session: []}]
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {type: object}}}}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      summary: Open a tunnel. Used by the htfi command, which then connects with the lease
+      x-scope: tunnels
+      security: [{token: []}, {session: []}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, properties: {name: {type: string}, password: {type: string}, expires_in: {type: integer}}}}}}
+      responses:
+        "201": {description: Done, content: {application/json: {schema: {type: object, required: [tunnel, lease, server, user], properties: {tunnel: {$ref: '#/components/schemas/Tunnel'}, lease: {type: string}, server: {type: object}, user: {type: string}}}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /tunnels/{name}:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+    get:
+      summary: One tunnel
+      x-scope: read
+      security: [{token: []}, {session: []}]
+      responses:
+        "200": {description: Done, content: {application/json: {schema: {$ref: '#/components/schemas/Tunnel'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      summary: Close a tunnel
+      x-scope: tunnels
+      security: [{token: []}, {session: []}]
+      responses:
+        "204": {description: Done}
+        default: {$ref: '#/components/responses/Error'}
+  /tunnel-names:
+    post:
+      summary: Reserve a tunnel name
+      x-scope: tunnels
+      security: [{token: []}, {session: []}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [name], properties: {name: {type: string}}}}}}
+      responses:
+        "201": {description: Done, content: {application/json: {schema: {type: object}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /tunnel-names/{name}:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+    delete:
+      summary: Release a reserved name
+      x-scope: tunnels
+      security: [{token: []}, {session: []}]
+      responses:
+        "204": {description: Done}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    token: {type: http, scheme: bearer}
+    session: {type: apiKey, in: cookie, name: __Host-htfi_session}
+  responses:
+    Error: {description: What went wrong, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  schemas:
+    Status: {type: object, required: [services, announcement, signup_mode, sign_in, user_domain, pages_domain, tunnel_domain, tunnels, cli], properties: {services: {type: object}, announcement: {type: ["null", object]}, signup_mode: {type: string}, sign_in: {type: array, items: {type: string}}, user_domain: {type: string}, pages_domain: {type: string}, tunnel_domain: {type: string}, tunnels: {type: boolean, description: "False when this server has no tunnels. The tunnel calls then answer 503 with the code tunnels_off."}, cli: {type: boolean, description: "True once the htfi command can be downloaded."}}}
+    Plan: {type: object, required: [id, name, limits], properties: {id: {type: string}, name: {type: string}, limits: {type: object}, expires_at: {type: ["null", integer]}}}
+    DeviceLogin: {type: object, required: [device_code, user_code, verification_uri, expires_in, interval], properties: {device_code: {type: string}, user_code: {type: string}, verification_uri: {type: string}, verification_uri_complete: {type: string}, expires_in: {type: integer}, interval: {type: integer}}}
+    User: {type: object, required: [id, login, providers, name, avatar_url, role, status, trusted, created_at], properties: {id: {type: string}, login: {type: string}, github_login: {type: string}, email: {type: string}, providers: {type: array, items: {type: string}}, name: {type: string}, avatar_url: {type: string}, role: {type: string}, status: {type: string}, trusted: {type: boolean}, created_at: {type: integer}}}
+    Usage: {type: object, required: [storage_bytes, reserved_bytes, bandwidth_bytes_month, sites], properties: {storage_bytes: {type: integer}, reserved_bytes: {type: integer}, bandwidth_bytes_month: {type: integer}, sites: {type: integer}}}
+    Me: {type: object, required: [user, plan, auth], properties: {user: {$ref: '#/components/schemas/User'}, plan: {$ref: '#/components/schemas/Plan'}, auth: {type: string}, usage: {$ref: '#/components/schemas/Usage'}, scopes: {type: array, items: {type: string}}, csrf_token: {type: string}}}
+    Session: {type: object, required: [id, ip, user_agent, created_at, last_seen_at, expires_at], properties: {id: {type: integer}, ip: {type: string}, user_agent: {type: string}, created_at: {type: integer}, last_seen_at: {type: integer}, expires_at: {type: integer}, current: {type: boolean}}}
+    Token: {type: object, required: [id, name, prefix, scopes, created_at], properties: {id: {type: integer}, name: {type: string}, prefix: {type: string}, scopes: {type: array, items: {type: string}}, site: {type: string}, site_id: {type: integer}, expires_at: {type: ["null", integer]}, last_used_at: {type: ["null", integer]}, last_used_ip: {type: string}, created_at: {type: integer}}}
+    Activity: {type: object, required: [id, actor_type, action, created_at], properties: {id: {type: integer}, actor_type: {type: string}, actor_login: {type: string}, action: {type: string}, target_type: {type: string}, target_id: {type: string}, reason: {type: string}, meta: {type: string}, ip: {type: string}, created_at: {type: integer}}}
+    Notification: {type: object, required: [id, kind, body, created_at], properties: {id: {type: integer}, kind: {type: string}, body: {type: string}, read_at: {type: ["null", integer]}, created_at: {type: integer}}}
+    NameCheck: {type: object, required: [name, available], properties: {name: {type: string}, available: {type: boolean}, url: {type: string}, reason: {type: string}, message: {type: string}}}
+    Subdomain: {type: object, required: [name, fqdn, status, records, created_at], properties: {name: {type: string}, fqdn: {type: string}, status: {type: string}, records: {type: integer}, created_at: {type: integer}}}
+    Record: {type: object, required: [id, name, rel_name, type, content, ttl, status, updated_at], properties: {id: {type: integer}, name: {type: string}, rel_name: {type: string}, type: {type: string}, content: {type: string}, ttl: {type: integer}, priority: {type: ["null", integer]}, status: {type: string}, last_error: {type: string}, target_failed_since: {type: integer}, created_at: {type: integer}, updated_at: {type: integer}}}
+    Site: {type: object, required: [name, url, status, created_at, updated_at], properties: {name: {type: string}, url: {type: string}, status: {type: string}, status_reason: {type: string}, live_deploy: {type: string}, created_at: {type: integer}, updated_at: {type: integer}}}
+    Deploy: {type: object, required: [id, site, url, status, production, live, source, file_count, total_bytes, created_at], properties: {id: {type: string}, site: {type: string}, url: {type: string}, status: {type: string}, production: {type: boolean}, live: {type: boolean}, source: {type: string}, commit_sha: {type: string}, file_count: {type: integer}, total_bytes: {type: integer}, held_reason: {type: string}, created_at: {type: integer}, finalized_at: {type: integer}, expires_at: {type: integer}, log: {type: string}}}
+    DeployFile: {type: object, required: [path, hash, size, content_type], properties: {path: {type: string}, hash: {type: string}, size: {type: integer}, content_type: {type: string}}}
+    SiteName: {type: object, required: [host, url, subdomain, record_id, status], properties: {host: {type: string}, url: {type: string}, subdomain: {type: string}, record_id: {type: integer}, status: {type: string}}}
+    FileInput: {type: object, required: [path, hash, size], properties: {path: {type: string}, hash: {type: string}, size: {type: integer}}}
+    NewDeploy: {type: object, required: [deploy, missing, reserved_bytes], properties: {reserved_bytes: {type: integer}, deploy: {$ref: '#/components/schemas/Deploy'}, missing: {type: array, items: {type: string}}}}
+    Tunnel: {type: object, required: [name, url, status, reserved, protected, created_at], properties: {name: {type: string}, url: {type: string}, status: {type: string}, reason: {type: string}, reserved: {type: boolean}, protected: {type: boolean}, expires_at: {type: integer}, created_at: {type: integer}, online_at: {type: integer}, requests_today: {type: integer}, bytes_in_today: {type: integer}, bytes_out_today: {type: integer}}}
+    Error: {type: object, required: [error], properties: {error: {type: object, required: [code, message], properties: {code: {type: string}, message: {type: string}, field: {type: string}, missing: {type: array, items: {type: string}}, missing_count: {type: integer}, details: {type: object}}}}}
